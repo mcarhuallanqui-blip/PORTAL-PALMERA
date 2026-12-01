@@ -408,6 +408,9 @@ async function saveOC(oc){
   oc.total = Math.round(total(oc)*100)/100;
   oc.actualizado = new Date().toISOString();
   if(state.db){
+    const i=state.ocs.findIndex(o=>o.id===oc.id);
+    if(i>=0) state.ocs[i]=oc; else state.ocs.push(oc);
+    render();
     const {id,...data}=oc;
     await state.db.collection("ocs").doc(id).set(data);
   }else{
