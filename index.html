@@ -509,12 +509,13 @@ function consTableHTML(rows){
   return `<div class="table-wrap"><table class="${state.colCompact?'cons compact':'cons'}">
     <thead><tr>
       <th class="stk"><input type="checkbox" id="selAll" aria-label="Seleccionar todas" ${allSel?"checked":""}></th>
-      ${th("numero","Nro O/C","stk2")}${th("vencOC","Fec. vencimto.")}${th("atencion","Atención")}${th("completo","Completo /<br>Incompleto","col-sec")}${th("factSi","Factura")}${th("cadena","Canal")}${th("local","Detalle canal")}
+      ${th("numero","Nro O/C","stk2")}${th("entrega","Fec. entrega")}${th("vencOC","Fec. vencimto.")}${th("atencion","Atención")}${th("completo","Completo /<br>Incompleto","col-sec")}${th("factSi","Factura")}${th("cadena","Canal")}${th("local","Detalle canal")}
       ${th("statusTT","Status TT")}${th("correoOp","Correo env.<br>operaciones","col-sec")}${th("correoGR","Correo<br>de GR","col-sec")}<th></th>
     </tr></thead><tbody>
     ${rows.map(o=>{const c=C(o);return `<tr class="${state.selected.has(o.id)?"sel":""}" data-row="${esc(o.id)}" title="Doble clic para editar todas las columnas">
       <td class="stk"><input type="checkbox" data-sel="${esc(o.id)}" aria-label="Seleccionar ${esc(o.numero)}" ${state.selected.has(o.id)?"checked":""}></td>
       <td class="stk2 ocnum">${esc(numV(o))}${c.obs?`<span class="obs-ic" title="${esc(c.obs)}" aria-label="Tiene observaciones">💬</span>`:""}</td>
+      <td class="num ${isLate(o)?"late":""}" style="white-space:nowrap;min-width:100px">${fmtD(o.entrega)}</td>
       <td class="num" style="white-space:nowrap;min-width:104px">${dd(o,"vencOC")}</td>
       <td>${pill(c.atencion)}</td>
       <td class="col-sec">${pill(c.completo)}</td>
@@ -550,7 +551,7 @@ function openConsEdit(o){
   $("#modal").innerHTML=`<div class="modal-card" style="width:min(900px,100%)"><h2 id="modalTitle">OC ${esc(numV(o))} <span class="chip" style="--c:${chainColor(o.cadena)};font-size:14px;vertical-align:middle;margin-left:6px"><i></i>${esc(o.cadena)}</span></h2>
    <div class="egroup" style="border-top:0;padding-top:0;margin-top:0">Orden de compra</div>
    <div class="egrid">${S("atencion")}${S("completo")}${inp("local","Detalle canal",o.local)}${S("statusTT")}
-    ${inp("emision","Fec. emisión",o.emision,"date")}${inp("entrega","Fec. entrega",o.entrega,"date")}${inp("vencOC","Fec. vencimiento",c.vencOC,"date")}
+    ${inp("emision","Fec. emisión",o.emision,"date")}${inp("entrega","Fec. entrega (en OC)",o.entrega,"date")}${inp("vencOC","Fec. vencimiento portal",c.vencOC,"date")}
     ${inp("moneda","Moneda",c.moneda||"SOL")}${inp("totalOC","Total OC",totalOC(o),"number",'step="0.01" min="0"')}${inp("unidadesOC","Total unidades",unitsOC(o),"number",'step="1" min="0"')}</div>
    <div class="egroup">Despacho</div>
    <div class="egrid">${S("correoOp")}${S("correoGR")}${S("nc")}</div>
@@ -570,12 +571,12 @@ function openConsEdit(o){
     if(fac&&!/^F001-\d{6,8}$/.test(fac)){toast("La factura debe tener el formato F001-000123");$("#ce-factura").focus();return}
     const cons={...c}; const h=[];
     CONS.forEach(f=>{const v=$("#ce-"+f.k).value;if(v!==(c[f.k]??"")){cons[f.k]=v;h.push(f.l+" → "+(v||"—"))}});
-    [["obs","Obs"],["vencOC","Fec. vencimiento"],["emisionFac","Fecha emisión factura"],["vencFac","Vencimiento factura"],["vencPortal","Vencimiento portal"],["moneda","Moneda"]].forEach(([k,l])=>{const v=g(k);if(v!==(c[k]||"")){cons[k]=v;h.push(k==="obs"?"Obs actualizada":l+" → "+(v||"—"))}});
+    [["obs","Obs"],["vencOC","Fec. vencimiento portal"],["emisionFac","Fecha emisión factura"],["vencFac","Vencimiento factura"],["vencPortal","Vencimiento portal"],["moneda","Moneda"]].forEach(([k,l])=>{const v=g(k);if(v!==(c[k]||"")){cons[k]=v;h.push(k==="obs"?"Obs actualizada":l+" → "+(v||"—"))}});
     const tOC=Number(g("totalOC"))||0, uOC=Number(g("unidadesOC"))||0;
     if(Math.abs(tOC-totalOC(o))>0.005){cons.totalOC=tOC;h.push("Total OC → "+money(tOC))}else cons.totalOC=totalOC(o);
     if(uOC!==unitsOC(o)){cons.unidadesOC=uOC;h.push("Total unidades → "+uOC)}else cons.unidadesOC=unitsOC(o);
     const n={...o,cons};
-    [["local","Detalle canal"],["emision","Fec. emisión"],["entrega","Fec. entrega"]].forEach(([k,l])=>{const v=g(k);if(v!==(o[k]||"")){n[k]=v;h.push(l+" → "+(v||"—"))}});
+    [["local","Detalle canal"],["emision","Fec. emisión"],["entrega","Fec. entrega (en OC)"]].forEach(([k,l])=>{const v=g(k);if(v!==(o[k]||"")){n[k]=v;h.push(l+" → "+(v||"—"))}});
     if(fac!==(o.factura||"")){n.factura=fac;h.push("Factura N° → "+(fac||"—"))}
     if(!h.length){$("#modal").classList.remove("open");toast("Sin cambios");return}
     n.estado=estadoOf(cons.atencion,n.factura);
