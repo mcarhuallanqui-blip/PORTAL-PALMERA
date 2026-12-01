@@ -581,7 +581,7 @@ function openConsEdit(o){
     n.estado=estadoOf(cons.atencion,n.factura);
     n.historial=[...(o.historial||[]),...h.map(t=>({fecha:new Date().toISOString(),txt:t}))];
     const btn=$("#ceSave");btn.disabled=true;
-    try{await saveOC(n);$("#modal").classList.remove("open");toast(`OC ${o.numero} actualizada (${h.length} cambio${h.length>1?"s":""})`)}catch(e){btn.disabled=false;toast("No se pudo guardar: "+(e.message||e.code))}
+    try{await saveOC(n);$("#modal").classList.remove("open");toast(`OC ${o.numero} actualizada: ${h.join(" · ")}`,5000)}catch(e){btn.disabled=false;toast("No se pudo guardar: "+(e.message||e.code))}
   };
 }
 function montoCob(o){const l=o.factura?factRows().filter(r=>r.factura===o.factura):[];return l.length?l.reduce((s,r)=>s+(Number(r.facturacion)||0),0):totalOC(o)*1.18}
