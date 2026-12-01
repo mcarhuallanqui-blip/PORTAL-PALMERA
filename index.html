@@ -1242,19 +1242,37 @@ async function graphSync(btn){
 }
 async function graphPush(){
   const tok=await getGraphToken();if(!tok){toast("Inicia sesión con Microsoft primero");return}
+  // Uses Graph Excel API to update only cell values — preserves pivot tables, formats, everything else
+  const _wb="/drives/"+GD.drive+"/items/"+GD.item+"/workbook";
+  const _cl=i=>{let s='';for(i++;i>0;i=Math.floor(i/26))s=String.fromCharCode(64+(i%26||26))+s;return s};
+  const _upd=async(nm,startCell,rows)=>{
+    if(!rows.length)return;
+    const wn=encodeURIComponent(nm);
+    const ur=await graphFetch(_wb+"/worksheets/"+wn+"/usedRange");
+    if(ur?.ok){const d=await ur.json();const rng=(d.address||'').replace(/^[^!]*!/,'');
+      if(rng)await graphFetch(_wb+"/worksheets/"+wn+"/range(address='"+rng+"')/clear",
+        {method:"POST",headers:{"Content-Type":"application/json"},body:'{"applyTo":"contents"}'});}
+    const c0=startCell.match(/[A-Z]+/)[0].split('').reduce((a,c)=>a*26+(c.charCodeAt(0)-64),0)-1;
+    const r0=parseInt(startCell.match(/\d+/)[0]);
+    const addr=startCell+":"+_cl(c0+rows[0].length-1)+(r0+rows.length-1);
+    const wr=await graphFetch(_wb+"/worksheets/"+wn+"/range(address='"+addr+"')",
+      {method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({values:rows})});
+    if(!wr?.ok){const t=await wr?.text()||'';throw new Error((wr?.status)===423?"423":"Error "+nm+": "+(wr?.status)+' '+t.slice(0,120));}
+  };
   try{
-    let wb;const _sf={};{const _ex=await graphFetch("/drives/"+GD.drive+"/items/"+GD.item+"/content");if(_ex&&_ex.ok){const _buf=await _ex.arrayBuffer();wb=XLSX.read(_buf,{type:"array",cellDates:true,cellStyles:true});["consolidado","factura","td de facmensual"].forEach(nm=>{const i=wb.SheetNames.findIndex(n=>n.toLowerCase()===nm);if(i>=0){const _ws=wb.Sheets[wb.SheetNames[i]];_sf[nm]={cols:_ws["!cols"],rows:_ws["!rows"],condfmt:_ws["!condfmt"]};delete wb.Sheets[wb.SheetNames[i]];wb.SheetNames.splice(i,1)}});}else{wb=XLSX.utils.book_new();}}
+    const sr=await graphFetch(_wb+"/worksheets");
+    if(!sr?.ok){const t=await sr?.text()||'';throw new Error((sr?.status)===423?"423":"No se pudo acceder al Excel: "+(sr?.status)+' '+t.slice(0,120));}
+    const sheets=(await sr.json()).value||[];
+    const hasWS=nm=>sheets.some(s=>s.name.toLowerCase()===nm.toLowerCase());
+    for(const nm of ["CONSOLIDADO","FACTURA","TD DE FACMENSUAL"]){
+      if(!hasWS(nm)){const cr=await graphFetch(_wb+"/worksheets/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:nm})});if(!cr?.ok)throw new Error("No se pudo crear hoja "+nm);}
+    }
     const ocs=state.ocs.slice().sort((a,b)=>(a.emision||"")>(b.emision||"")?1:-1);
     const cons=ocs.map(o=>{const r=consRows([o])[0];const c=C(o);r["FECHA EMISIÓN"]=xDate(c.emisionFac);r["VENCIMIENTO FACTURA"]=xDate(c.vencFac);r["VENCIMIENTO PORTAL"]=xDate(c.vencPortal);r["Fec. Emision"]=xDate(o.emision);r["Fec. Entrega"]=xDate(o.entrega);r["Fec. Vencimto."]=xDate(c.vencOC);const n=Number(r["Nro O/C"]);if(/^\d+$/.test(r["Nro O/C"])&&n<1e12)r["Nro O/C"]=n;return r});
-    const ws1=XLSX.utils.aoa_to_sheet([[]]);XLSX.utils.sheet_add_json(ws1,cons,{origin:"B2"});fmtDates(ws1);
-    ws1["!cols"]=(_sf["consolidado"]||{}).cols||[{wch:2},...Object.keys(cons[0]||{"x":1}).map(k=>({wch:Math.max(11,k.length+2)}))];if((_sf["consolidado"]||{}).rows)ws1["!rows"]=_sf["consolidado"].rows;if((_sf["consolidado"]||{}).condfmt)ws1["!condfmt"]=_sf["consolidado"].condfmt;XLSX.utils.book_append_sheet(wb,ws1,"CONSOLIDADO");
-    const fr=factRows().map(r=>Object.fromEntries(FCOLS.map(([k,l,t])=>[l,t==="d"?xDate(r[k]):(k==="oc"&&/^\d+$/.test(r[k])?Number(r[k]):(r[k]??""))])));
-    const ws2=XLSX.utils.aoa_to_sheet([[]]);XLSX.utils.sheet_add_json(ws2,fr.length?fr:[Object.fromEntries(FCOLS.map(([k,l])=>[l,""]))],{origin:"B2"});fmtDates(ws2);
-    ws2["!cols"]=(_sf["factura"]||{}).cols||[{wch:2},...FCOLS.map(([k,l])=>({wch:k==="producto"?50:Math.max(12,l.length+2)}))];if((_sf["factura"]||{}).rows)ws2["!rows"]=_sf["factura"].rows;if((_sf["factura"]||{}).condfmt)ws2["!condfmt"]=_sf["factura"].condfmt;XLSX.utils.book_append_sheet(wb,ws2,"FACTURA");
-    const td=XLSX.utils.aoa_to_sheet(tdAOA(factRows()));td["!cols"]=(_sf["td de facmensual"]||{}).cols||[{wch:40},...Array(6).fill({wch:14})];if((_sf["td de facmensual"]||{}).rows)td["!rows"]=_sf["td de facmensual"].rows;if((_sf["td de facmensual"]||{}).condfmt)td["!condfmt"]=_sf["td de facmensual"].condfmt;XLSX.utils.book_append_sheet(wb,td,"TD DE FACMENSUAL");
-    const buf=XLSX.write(wb,{bookType:"xlsx",type:"array",cellStyles:true});
-    const resp=await graphFetch("/drives/"+GD.drive+"/items/"+GD.item+"/content",{method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:new Uint8Array(buf)});
-    if(!resp||!resp.ok)throw new Error((resp&&resp.status)===423?"423 — Cierra el Excel en OneDrive y vuelve a intentarlo":(resp&&resp.status)===409?"409 — Conflicto, recarga la página":"HTTP "+(resp&&resp.status));
+    if(cons.length){const hdr=Object.keys(cons[0]);await _upd("CONSOLIDADO","B2",[['', ...hdr],...cons.map(r=>['', ...hdr.map(h=>r[h]??'')])]);}
+    {const fr=factRows();const hdr=FCOLS.map(([k,l])=>l);
+    await _upd("FACTURA","B2",[['', ...hdr],...fr.map(r=>['', ...FCOLS.map(([k,l,t])=>t==="d"?xDate(r[k]):(k==="oc"&&/^\d+$/.test(r[k])?Number(r[k]):(r[k]??'')))])]);}
+    const tdRows=tdAOA(factRows());if(tdRows.length)await _upd("TD DE FACMENSUAL","A1",tdRows);
     toast("Excel actualizado en OneDrive ✓");
   }catch(e){const _m=e.message||"";if(_m.startsWith("423")){toast("⚠ Excel abierto — reintentando en 30s...",5000);setTimeout(graphPush,30000);}else{toast("⚠ Error OneDrive: "+_m,6000);}}
 }
