@@ -1243,16 +1243,16 @@ async function graphSync(btn){
 async function graphPush(){
   const tok=await getGraphToken();if(!tok){toast("Inicia sesión con Microsoft primero");return}
   try{
-    let wb;{const _ex=await graphFetch("/drives/"+GD.drive+"/items/"+GD.item+"/content");if(_ex&&_ex.ok){const _buf=await _ex.arrayBuffer();wb=XLSX.read(_buf,{type:"array",cellDates:true});["consolidado","factura","td de facmensual"].forEach(nm=>{const i=wb.SheetNames.findIndex(n=>n.toLowerCase()===nm);if(i>=0){delete wb.Sheets[wb.SheetNames[i]];wb.SheetNames.splice(i,1)}});}else{wb=XLSX.utils.book_new();}}
+    let wb;const _sf={};{const _ex=await graphFetch("/drives/"+GD.drive+"/items/"+GD.item+"/content");if(_ex&&_ex.ok){const _buf=await _ex.arrayBuffer();wb=XLSX.read(_buf,{type:"array",cellDates:true,cellStyles:true});["consolidado","factura","td de facmensual"].forEach(nm=>{const i=wb.SheetNames.findIndex(n=>n.toLowerCase()===nm);if(i>=0){const _ws=wb.Sheets[wb.SheetNames[i]];_sf[nm]={cols:_ws["!cols"],rows:_ws["!rows"],condfmt:_ws["!condfmt"]};delete wb.Sheets[wb.SheetNames[i]];wb.SheetNames.splice(i,1)}});}else{wb=XLSX.utils.book_new();}}
     const ocs=state.ocs.slice().sort((a,b)=>(a.emision||"")>(b.emision||"")?1:-1);
     const cons=ocs.map(o=>{const r=consRows([o])[0];const c=C(o);r["FECHA EMISIÓN"]=xDate(c.emisionFac);r["VENCIMIENTO FACTURA"]=xDate(c.vencFac);r["VENCIMIENTO PORTAL"]=xDate(c.vencPortal);r["Fec. Emision"]=xDate(o.emision);r["Fec. Entrega"]=xDate(o.entrega);r["Fec. Vencimto."]=xDate(c.vencOC);const n=Number(r["Nro O/C"]);if(/^\d+$/.test(r["Nro O/C"])&&n<1e12)r["Nro O/C"]=n;return r});
     const ws1=XLSX.utils.aoa_to_sheet([[]]);XLSX.utils.sheet_add_json(ws1,cons,{origin:"B2"});fmtDates(ws1);
-    ws1["!cols"]=[{wch:2},...Object.keys(cons[0]||{"x":1}).map(k=>({wch:Math.max(11,k.length+2)}))];XLSX.utils.book_append_sheet(wb,ws1,"CONSOLIDADO");
+    ws1["!cols"]=(_sf["consolidado"]||{}).cols||[{wch:2},...Object.keys(cons[0]||{"x":1}).map(k=>({wch:Math.max(11,k.length+2)}))];if((_sf["consolidado"]||{}).rows)ws1["!rows"]=_sf["consolidado"].rows;if((_sf["consolidado"]||{}).condfmt)ws1["!condfmt"]=_sf["consolidado"].condfmt;XLSX.utils.book_append_sheet(wb,ws1,"CONSOLIDADO");
     const fr=factRows().map(r=>Object.fromEntries(FCOLS.map(([k,l,t])=>[l,t==="d"?xDate(r[k]):(k==="oc"&&/^\d+$/.test(r[k])?Number(r[k]):(r[k]??""))])));
     const ws2=XLSX.utils.aoa_to_sheet([[]]);XLSX.utils.sheet_add_json(ws2,fr.length?fr:[Object.fromEntries(FCOLS.map(([k,l])=>[l,""]))],{origin:"B2"});fmtDates(ws2);
-    ws2["!cols"]=[{wch:2},...FCOLS.map(([k,l])=>({wch:k==="producto"?50:Math.max(12,l.length+2)}))];XLSX.utils.book_append_sheet(wb,ws2,"FACTURA");
-    const td=XLSX.utils.aoa_to_sheet(tdAOA(factRows()));td["!cols"]=[{wch:40},...Array(6).fill({wch:14})];XLSX.utils.book_append_sheet(wb,td,"TD DE FACMENSUAL");
-    const buf=XLSX.write(wb,{bookType:"xlsx",type:"array"});
+    ws2["!cols"]=(_sf["factura"]||{}).cols||[{wch:2},...FCOLS.map(([k,l])=>({wch:k==="producto"?50:Math.max(12,l.length+2)}))];if((_sf["factura"]||{}).rows)ws2["!rows"]=_sf["factura"].rows;if((_sf["factura"]||{}).condfmt)ws2["!condfmt"]=_sf["factura"].condfmt;XLSX.utils.book_append_sheet(wb,ws2,"FACTURA");
+    const td=XLSX.utils.aoa_to_sheet(tdAOA(factRows()));td["!cols"]=(_sf["td de facmensual"]||{}).cols||[{wch:40},...Array(6).fill({wch:14})];if((_sf["td de facmensual"]||{}).rows)td["!rows"]=_sf["td de facmensual"].rows;if((_sf["td de facmensual"]||{}).condfmt)td["!condfmt"]=_sf["td de facmensual"].condfmt;XLSX.utils.book_append_sheet(wb,td,"TD DE FACMENSUAL");
+    const buf=XLSX.write(wb,{bookType:"xlsx",type:"array",cellStyles:true});
     const resp=await graphFetch("/drives/"+GD.drive+"/items/"+GD.item+"/content",{method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:new Uint8Array(buf)});
     if(!resp||!resp.ok)throw new Error((resp&&resp.status)===423?"423 — Cierra el Excel en OneDrive y vuelve a intentarlo":(resp&&resp.status)===409?"409 — Conflicto, recarga la página":"HTTP "+(resp&&resp.status));
     toast("Excel actualizado en OneDrive ✓");
